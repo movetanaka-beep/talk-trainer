@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<title>Talk Trainer</title>
+<meta name="theme-color" content="#1f2a44">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Talk Trainer">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ===== Setup screen ===== -->
+<section id="setup" class="screen active">
+  <header class="top">
+    <h1>Talk Trainer</h1>
+    <div class="top-actions">
+      <button class="icon-btn" id="openNotes" aria-label="復習ノート">📒</button>
+      <button class="icon-btn" id="openSettings" aria-label="設定">⚙️</button>
+    </div>
+  </header>
+
+  <div class="card">
+    <h2>言語</h2>
+    <div class="seg" id="langSeg">
+      <button data-v="en" class="on">🇺🇸 英語</button>
+      <button data-v="zh">🇨🇳 中国語</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>レベル</h2>
+    <div class="seg" id="levelSeg">
+      <button data-v="beginner">初級</button>
+      <button data-v="intermediate" class="on">中級</button>
+      <button data-v="advanced">上級</button>
+    </div>
+    <p class="hint" id="levelHint"></p>
+  </div>
+
+  <div class="card">
+    <h2>シーン</h2>
+    <div class="chips" id="sceneChips"></div>
+    <input id="customScene" type="text" placeholder="自由に入力（例：同僚とランチ、商談の値引き交渉）">
+  </div>
+
+  <div class="card">
+    <h2>添削のタイミング</h2>
+    <div class="seg" id="intervalSeg">
+      <button data-v="3">3往復</button>
+      <button data-v="5" class="on">5往復</button>
+      <button data-v="8">8往復</button>
+      <button data-v="0">終了時のみ</button>
+    </div>
+  </div>
+
+  <button class="primary big" id="startBtn">会話をはじめる</button>
+  <p class="hint center" id="setupWarn"></p>
+</section>
+
+<!-- ===== Chat screen ===== -->
+<section id="chat" class="screen">
+  <header class="top chat-top">
+    <button class="icon-btn" id="backBtn" aria-label="戻る">‹</button>
+    <div class="chat-title">
+      <div id="chatTitle"></div>
+      <div class="sub" id="chatSub"></div>
+    </div>
+    <button class="small-btn" id="endBtn">終了・添削</button>
+  </header>
+
+  <div id="log" class="log"></div>
+
+  <footer class="controls">
+    <div class="status" id="status">マイクをタップして話してください</div>
+    <div class="interim" id="interim"></div>
+    <div class="ctrl-row">
+      <button class="side-btn" id="hintBtn">💡<span>ヒント</span></button>
+      <button class="mic" id="micBtn" aria-label="話す"><span class="mic-icon">🎤</span></button>
+      <button class="side-btn" id="kbBtn">⌨️<span>入力</span></button>
+    </div>
+    <div class="ctrl-row2">
+      <label class="toggle"><input type="checkbox" id="handsFree"> ハンズフリー</label>
+      <label class="toggle"><input type="checkbox" id="showText" checked> 文字を表示</label>
+    </div>
+    <form id="textForm" class="text-form hidden">
+      <input id="textInput" type="text" autocomplete="off" placeholder="テキストで送る">
+      <button class="primary" type="submit">送信</button>
+    </form>
+  </footer>
+</section>
+
+<!-- ===== Notes screen ===== -->
+<section id="notes" class="screen">
+  <header class="top chat-top">
+    <button class="icon-btn" data-back aria-label="戻る">‹</button>
+    <div class="chat-title"><div>復習ノート</div><div class="sub">これまでの添削</div></div>
+    <button class="small-btn" id="clearNotes">全削除</button>
+  </header>
+  <div id="notesList" class="log"></div>
+</section>
+
+<!-- ===== Settings screen ===== -->
+<section id="settings" class="screen">
+  <header class="top chat-top">
+    <button class="icon-btn" data-back aria-label="戻る">‹</button>
+    <div class="chat-title"><div>設定</div></div>
+    <span></span>
+  </header>
+  <div class="pad">
+    <div class="card">
+      <h2>Claude APIキー</h2>
+      <input id="apiKey" type="password" placeholder="sk-ant-..." autocomplete="off">
+      <p class="hint">キーはこの端末のブラウザ内にだけ保存され、Anthropicへの通信にのみ使われます。</p>
+    </div>
+    <div class="card">
+      <h2>会話のAIモデル</h2>
+      <select id="model">
+        <option value="claude-opus-5-5">Claude Opus 5.5（高品質・標準）</option>
+        <option value="claude-sonnet-5-5">Claude Sonnet 5.5（バランス）</option>
+        <option value="claude-haiku-5-5">Claude Haiku 5.5（速い・安い）</option>
+      </select>
+      <p class="hint">添削は常に Opus 5.5 で行います。</p>
+    </div>
+    <div class="card">
+      <h2>読み上げ速度 <span id="rateVal"></span></h2>
+      <input id="rate" type="range" min="0.6" max="1.2" step="0.05">
+    </div>
+    <div class="card">
+      <h2>読み上げの声</h2>
+      <label class="lbl">英語</label><select id="voiceEn"></select>
+      <label class="lbl">中国語</label><select id="voiceZh"></select>
+      <button class="ghost" id="testVoice">試しに聞く</button>
+    </div>
+    <div class="card">
+      <h2>英語のアクセント（音声認識）</h2>
+      <select id="enLocale">
+        <option value="en-US">アメリカ英語</option>
+        <option value="en-GB">イギリス英語</option>
+        <option value="en-AU">オーストラリア英語</option>
+      </select>
+    </div>
+    <button class="primary big" id="saveSettings">保存</button>
+  </div>
+</section>
+
+<div id="toast" class="toast"></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
