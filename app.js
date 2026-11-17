@@ -15,6 +15,7 @@ const LEVELS = {
 };
 const SCENES = [
   { id: "free", ja: "フリートーク", en: "Casual small talk getting to know each other. You are a friendly local the learner just met." },
+  { id: "news", ja: "📰 時事ニュース", en: "" },
   { id: "cafe", ja: "カフェで注文", en: "At a coffee shop. You are the barista taking the learner's order; ask about size, options, for here or to go, payment." },
   { id: "restaurant", ja: "レストラン", en: "At a restaurant. You are the server: seating, recommendations, taking the order, checking on the meal, the bill." },
   { id: "hotel", ja: "ホテル", en: "At a hotel front desk. You are the receptionist: check-in, room questions, a small problem with the room, local tips." },
@@ -179,6 +180,15 @@ function setMicState() {
 let session = null;
 
 function sceneText() {
+  if (prefs.scene === "news" && newsSel) {
+    const n = newsSel;
+    return { ja: "📰 " + n.title_ja, news: n,
+      en: `Chatting about a current news story, as a well-informed friend who has also read it.
+NEWS (${n.source || "news"}, ${n.date || "recent"}): "${n.title_ja}"
+Summary: ${n.brief_target || ""}
+Japanese summary: ${n.summary_ja || ""}
+Open by briefly introducing the story in simple words for the learner's level, then ask for their reaction. Discuss causes, effects, and how it relates to the learner's life or to Japan. Share light opinions and ask for theirs. Stick to the facts in the summary; if asked for details you don't know, say you're not sure rather than inventing them.` };
+  }
   const custom = $("#customScene").value.trim();
   if (custom) return { ja: custom, en: `Scene requested by the learner (in Japanese): "${custom}". Play the most natural counterpart role for this scene.` };
   return SCENES.find((s) => s.id === prefs.scene) || SCENES[0];
@@ -202,6 +212,7 @@ How to talk:
 }
 
 function startSession(withDrive = false) {
+  if (prefs.scene === "news" && !newsSel && !$("#customScene").value.trim()) { toast("話したいニュースを選んでください"); $("#newsPanel").scrollIntoView({ behavior: "smooth" }); return; }
   if (!settings.apiKey) { show("settings"); toast("最初にAPIキーを設定してください"); return; }
   tts.unlock();
   const scene = sceneText();
@@ -220,6 +231,7 @@ function startSession(withDrive = false) {
   $("#textForm").classList.toggle("hidden", !!SR);
   show("chat");
   if (!SR) addSys("このブラウザは音声認識に未対応のため、テキスト入力で会話します（返事は読み上げます）");
+  if (scene.news) $("#log").append(newsCard(scene.news));
   if (withDrive && SR) startDrive(true); else aiTurn();
 }
 
@@ -573,6 +585,112 @@ async function endDrive() {
   stopDrive();
 }
 
+/* ================= News topics (Claude web search / fetch) ================= */
+const NEWS_CATS = [
+  { id: "top", ja: "総合", en: "top general news" }, { id: "world", ja: "国際", en: "international news" },
+  { id: "biz", ja: "経済", en: "business and economy" }, { id: "tech", ja: "IT・科学", en: "technology and science" },
+  { id: "sports", ja: "スポーツ", en: "sports" }, { id: "ent", ja: "エンタメ", en: "entertainment and culture" },
+  { id: "life", ja: "暮らし", en: "lifestyle, health, food and travel" },
+];
+let newsSel = null, newsItems = [], newsCat = "top";
+
+function newsJsonSpec(lang, level) {
+  const L = LANGS[lang];
+  return `Output ONLY one JSON object and nothing else (no markdown fences, no commentary):
+{"items":[{"title_ja":"Japanese headline","summary_ja":"2-sentence Japanese summary","brief_target":"4-6 sentence summary written in ${L.target} at a level suitable for a ${LEVELS[level].name} (${level}) learner","keywords":[{"word":"key ${L.target} word or phrase from the story","reading":"${lang === "zh" ? "pinyin with tone marks" : "empty string"}","ja":"Japanese meaning"}],"source":"outlet name","url":"article URL","date":"YYYY-MM-DD"}]}
+Give 4 keywords per item.`;
+}
+function parseJsonLoose(text) {
+  const a = text.indexOf("{"), b = text.lastIndexOf("}");
+  if (a < 0 || b < a) throw new Error("ニュースの形式を読み取れませんでした");
+  return JSON.parse(text.slice(a, b + 1));
+}
+async function askWithWeb(prompt, tools) {
+  const messages = [{ role: "user", content: prompt }];
+  let res;
+  for (let i = 0; i < 5; i++) {
+    res = await withFallbackRetry((fb) => getClient().beta.messages.create({
+      model: "claude-opus-5-5", max_tokens: 16000, output_config: { effort: "low" }, tools, messages, ...fb,
+    }), "claude-opus-5-5");
+    if (res.stop_reason !== "pause_turn") break;
+    messages.push({ role: "assistant", content: res.content }); // server tool loop hit its limit; let it continue
+  }
+  if (res.stop_reason === "refusal") throw new Error("ニュースを取得できませんでした");
+  return res.content.filter((b) => b.type === "text").map((b) => b.text).join("");
+}
+
+async function findNews() {
+  const list = $("#newsList");
+  const cat = NEWS_CATS.find((c) => c.id === newsCat);
+  list.innerHTML = '<div class="sys">最新ニュースを探しています…（20〜40秒ほど）</div>';
+  $("#findNews").disabled = true;
+  try {
+    const today = new Date().toLocaleDateString("sv-SE");
+    const text = await askWithWeb(
+      `Today is ${today} (Japan time). Use web search to find 5 notable news stories from the last 2 days in this category: ${cat.en}.
+Prefer stories covered by Yahoo!ニュース Japan (news.yahoo.co.jp) and major outlets (NHK, Nikkei, Kyodo, Reuters, BBC, AP, Xinhua etc.). Pick stories that are good to chat about; skip graphic violence, disasters with many victims, and crime details.
+${newsJsonSpec(prefs.lang, prefs.level)}`,
+      [{ type: "web_search_20260209", name: "web_search", max_uses: 5, user_location: { type: "approximate", country: "JP", timezone: "Asia/Tokyo" } }]
+    );
+    newsItems = (parseJsonLoose(text).items || []).slice(0, 6);
+    if (!newsItems.length) throw new Error("ニュースが見つかりませんでした");
+    renderNewsList();
+  } catch (e) { list.innerHTML = ""; toast(explainNewsError(e), 5000); }
+  $("#findNews").disabled = false;
+}
+
+async function loadNewsUrl() {
+  const url = $("#newsUrl").value.trim();
+  if (!/^https?:\/\//.test(url)) { toast("https:// から始まる記事のURLを貼ってください"); return; }
+  const list = $("#newsList");
+  list.innerHTML = '<div class="sys">記事を読んでいます…</div>';
+  try {
+    const text = await askWithWeb(
+      `Read this news article with web_fetch: ${url}
+If it cannot be fetched (paywall, blocked), use web search to find the same story from another outlet. Produce exactly one item about this article.
+${newsJsonSpec(prefs.lang, prefs.level)}`,
+      [{ type: "web_fetch_20260209", name: "web_fetch", max_uses: 2 }, { type: "web_search_20260209", name: "web_search", max_uses: 3 }]
+    );
+    newsItems = (parseJsonLoose(text).items || []).slice(0, 1);
+    if (!newsItems.length) throw new Error("記事を読めませんでした");
+    if (!newsItems[0].url) newsItems[0].url = url;
+    newsSel = newsItems[0];
+    renderNewsList();
+  } catch (e) { list.innerHTML = ""; toast(explainNewsError(e), 5000); }
+}
+function explainNewsError(e) {
+  if (e instanceof Anthropic.BadRequestError && /web|tool|search|fetch/i.test(e.message || "")) return "ウェブ検索が使えないようです。Claude Consoleの設定でウェブ検索（Web search / Web fetch）を有効にしてください";
+  return explainError(e);
+}
+function safeUrl(u) { return /^https?:\/\//.test(u || "") ? u : ""; }
+
+function renderNewsList() {
+  const list = $("#newsList"); list.innerHTML = "";
+  newsItems.forEach((n) => {
+    const d = el("div", "news-item" + (newsSel === n ? " on" : ""));
+    d.innerHTML = `<div class="t">${esc(n.title_ja)}</div><div class="m">${esc(n.source)} ・ ${esc(n.date)}</div><div class="s">${esc(n.summary_ja)}</div>`;
+    d.onclick = () => { newsSel = n; renderNewsList(); };
+    list.append(d);
+  });
+  if (newsItems.length > 1) list.prepend(el("div", "hint", "話したいニュースをタップして選んでください"));
+}
+function newsCard(n) {
+  const c = el("div", "news-card");
+  const url = safeUrl(n.url);
+  c.innerHTML = `<div class="t">📰 ${esc(n.title_ja)}</div><div>${esc(n.summary_ja)}</div>
+    ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(n.source || "記事を開く")} ↗</a>` : ""}
+    <div class="kw">${(n.keywords || []).map((k) => `<span><b>${esc(k.word)}</b>${k.reading ? " " + esc(k.reading) : ""} ＝ ${esc(k.ja)}</span>`).join("")}</div>`;
+  return c;
+}
+function renderNewsCats() {
+  const box = $("#newsCats"); box.innerHTML = "";
+  NEWS_CATS.forEach((c) => {
+    const b = el("button", c.id === newsCat ? "on" : "", c.ja);
+    b.onclick = () => { newsCat = c.id; renderNewsCats(); };
+    box.append(b);
+  });
+}
+
 /* ================= Translation & hints (fast model) ================= */
 async function translate(box, text, btn) {
   if (box.querySelector(".extra")) { box.querySelector(".extra").remove(); return; }
@@ -637,6 +755,7 @@ function renderScenes() {
     b.onclick = () => { prefs.scene = s.id; store.set("prefs", prefs); $("#customScene").value = ""; renderScenes(); };
     box.append(b);
   });
+  $("#newsPanel").classList.toggle("hidden", prefs.scene !== "news" || !!$("#customScene").value.trim());
 }
 function updateLevelHint() { $("#levelHint").textContent = LEVELS[prefs.level].hint; }
 
@@ -661,11 +780,13 @@ function loadSettingsForm() {
 }
 
 function init() {
-  bindSeg("#langSeg", "lang");
+  bindSeg("#langSeg", "lang", () => { newsItems = []; newsSel = null; $("#newsList").innerHTML = ""; });
   bindSeg("#levelSeg", "level", updateLevelHint);
   bindSeg("#intervalSeg", "interval");
-  renderScenes(); updateLevelHint();
-  $("#customScene").addEventListener("input", () => { if ($("#customScene").value.trim()) { $("#sceneChips").querySelectorAll("button").forEach((b) => b.classList.remove("on")); } else renderScenes(); });
+  renderScenes(); updateLevelHint(); renderNewsCats();
+  $("#findNews").onclick = findNews;
+  $("#loadUrl").onclick = loadNewsUrl;
+  $("#customScene").addEventListener("input", () => { if ($("#customScene").value.trim()) { $("#sceneChips").querySelectorAll("button").forEach((b) => b.classList.remove("on")); $("#newsPanel").classList.add("hidden"); } else renderScenes(); });
   if (!settings.apiKey) $("#setupWarn").textContent = "⚙️ 設定でClaude APIキーを入力すると始められます";
   if (!SR) $("#setupWarn").textContent += "（このブラウザは音声入力に未対応です。iPhoneはSafari、AndroidはChromeがおすすめです）";
 

@@ -48,6 +48,14 @@
     <h2>シーン</h2>
     <div class="chips" id="sceneChips"></div>
     <input id="customScene" type="text" placeholder="自由に入力（例：同僚とランチ、商談の値引き交渉）">
+    <div id="newsPanel" class="news-panel hidden">
+      <div class="lbl">ジャンル</div>
+      <div class="chips" id="newsCats"></div>
+      <button class="ghost" id="findNews">🔍 最新ニュースを探す</button>
+      <div class="lbl">または記事のURLを貼る（Yahoo!ニュースなど）</div>
+      <div class="url-row"><input id="newsUrl" type="url" placeholder="https://news.yahoo.co.jp/articles/..."><button class="ghost" id="loadUrl">読む</button></div>
+      <div id="newsList"></div>
+    </div>
   </div>
 
   <div class="card">

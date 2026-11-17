@@ -101,3 +101,17 @@ input,select{font:inherit;width:100%;padding:12px;border:1px solid var(--line);b
 .drive-btns button{flex:1;padding:22px 8px;border-radius:18px;border:none;font-size:18px;font-weight:700;background:#2b3756;color:#fff}
 .drive-btns #driveEnd{background:var(--accent)}
 .drive-exit{background:none;border:none;color:#fff9;font-size:13px;text-decoration:underline}
+
+.news-panel{margin-top:12px;border-top:1px dashed var(--line);padding-top:6px}
+.url-row{display:flex;gap:8px;align-items:center}
+.url-row .ghost{width:auto;margin:0;white-space:nowrap;padding:12px 14px}
+.news-item{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px 0;background:#fff}
+.news-item.on{border:2px solid var(--brand);background:#f3f5fb}
+.news-item .t{font-weight:700;font-size:15px;line-height:1.4}
+.news-item .m{font-size:12px;color:var(--sub);margin-top:4px}
+.news-item .s{font-size:13px;line-height:1.5;margin-top:6px}
+.news-card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px;margin:6px 0 12px;font-size:14px;line-height:1.55}
+.news-card .t{font-weight:700;margin-bottom:4px}
+.news-card a{color:#3a5bb8;font-size:12px}
+.news-card .kw{margin-top:8px;display:flex;flex-wrap:wrap;gap:6px}
+.news-card .kw span{background:var(--bg);border-radius:8px;padding:3px 8px;font-size:12px}
