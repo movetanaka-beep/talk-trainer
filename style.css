@@ -88,3 +88,16 @@ input,select{font:inherit;width:100%;padding:12px;border:1px solid var(--line);b
 .toast.show{opacity:1}
 .dots::after{content:"…";animation:dots 1s steps(3) infinite}
 .note-item{background:#fff;border-radius:14px;padding:10px 12px;margin:10px 0}
+
+.drive-start{background:var(--brand);color:#fff;border:none;border-radius:14px;font-weight:700;width:100%;padding:16px;font-size:17px;margin-top:10px}
+.drive-link{border:1px solid var(--line);background:#fff;border-radius:999px;padding:3px 10px}
+.drive{position:fixed;inset:0;z-index:8;background:#0d1322;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:calc(var(--safe-t) + 20px) 20px calc(var(--safe-b) + 20px);text-align:center}
+.drive-head{position:absolute;top:calc(var(--safe-t) + 16px);font-size:15px;opacity:.7}
+.drive-icon{width:180px;height:180px;border-radius:50%;background:#1f2a44;display:flex;align-items:center;justify-content:center;font-size:84px}
+.drive-icon.listening{background:#d03a12;animation:pulse 1.2s infinite}
+.drive-status{font-size:28px;font-weight:700}
+.drive-cmds{font-size:13px;opacity:.65;line-height:1.7;max-width:340px}
+.drive-btns{display:flex;gap:12px;width:100%;max-width:380px}
+.drive-btns button{flex:1;padding:22px 8px;border-radius:18px;border:none;font-size:18px;font-weight:700;background:#2b3756;color:#fff}
+.drive-btns #driveEnd{background:var(--accent)}
+.drive-exit{background:none;border:none;color:#fff9;font-size:13px;text-decoration:underline}

@@ -61,6 +61,8 @@
   </div>
 
   <button class="primary big" id="startBtn">会話をはじめる</button>
+  <button class="drive-start big" id="startDriveBtn">🚗 ドライブモードではじめる</button>
+  <p class="hint center">ドライブモード：画面を見ず・触らずに声だけで会話。添削も読み上げます。<br>スマホは出発前にホルダーに固定してください。</p>
   <p class="hint center" id="setupWarn"></p>
 </section>
 
@@ -77,6 +79,18 @@
 
   <div id="log" class="log"></div>
 
+  <div id="driveOverlay" class="drive hidden">
+    <div class="drive-head">🚗 ドライブモード</div>
+    <div class="drive-icon" id="driveIcon">🚗</div>
+    <div class="drive-status" id="driveStatus">準備中…</div>
+    <div class="drive-cmds" id="driveCmds"></div>
+    <div class="drive-btns">
+      <button id="drivePause">⏸ 一時停止</button>
+      <button id="driveEnd">終了して添削</button>
+    </div>
+    <button class="drive-exit" id="driveExit">通常画面に戻る</button>
+  </div>
+
   <footer class="controls">
     <div class="status" id="status">マイクをタップして話してください</div>
     <div class="interim" id="interim"></div>
@@ -88,6 +102,7 @@
     <div class="ctrl-row2">
       <label class="toggle"><input type="checkbox" id="handsFree"> ハンズフリー</label>
       <label class="toggle"><input type="checkbox" id="showText" checked> 文字を表示</label>
+      <button class="toggle drive-link" id="driveBtn">🚗 ドライブ</button>
     </div>
     <form id="textForm" class="text-form hidden">
       <input id="textInput" type="text" autocomplete="off" placeholder="テキストで送る">

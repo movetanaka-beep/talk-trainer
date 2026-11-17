@@ -1,5 +1,5 @@
 // Network-first cache so the app opens offline but always picks up updates.
-const CACHE = "tt-v1";
+const CACHE = "tt-v2";
 const SHELL = ["./", "index.html", "style.css", "app.js", "anthropic-sdk.js", "manifest.webmanifest", "icon-192.png"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => { e.waitUntil(self.clients.claim()); });

@@ -82,12 +82,12 @@ const tts = {
   queue: [], speaking: false, onIdle: null, voices: [],
   loadVoices() { this.voices = speechSynthesis.getVoices(); fillVoiceSelects(); },
   pick(lang) {
-    const want = lang === "zh" ? "zh-CN" : settings.enLocale;
-    const chosen = this.voices.find((v) => v.voiceURI === (lang === "zh" ? settings.voiceZh : settings.voiceEn));
+    const want = lang === "zh" ? "zh-CN" : lang === "ja" ? "ja-JP" : settings.enLocale;
+    const chosen = lang === "ja" ? null : this.voices.find((v) => v.voiceURI === (lang === "zh" ? settings.voiceZh : settings.voiceEn));
     if (chosen) return chosen;
     const cands = this.voices.filter((v) => v.lang.replace("_", "-").startsWith(want))
       .concat(this.voices.filter((v) => v.lang.startsWith(lang)));
-    const score = (v) => (/premium|enhanced|natural|neural/i.test(v.name) ? 3 : 0) + (/Google|Samantha|Ava|Tingting|Ting-Ting|Lili|Yu-shu/i.test(v.name) ? 2 : 0) + (v.localService ? 1 : 0);
+    const score = (v) => (/premium|enhanced|natural|neural/i.test(v.name) ? 3 : 0) + (/Google|Samantha|Ava|Tingting|Ting-Ting|Lili|Yu-shu|Kyoko|O-ren/i.test(v.name) ? 2 : 0) + (v.localService ? 1 : 0);
     return cands.sort((a, b) => score(b) - score(a))[0] || null;
   },
   enqueue(text, lang) {
@@ -103,8 +103,8 @@ const tts = {
     const u = new SpeechSynthesisUtterance(item.t);
     const v = this.pick(item.lang);
     if (v) u.voice = v;
-    u.lang = v?.lang || (item.lang === "zh" ? "zh-CN" : settings.enLocale);
-    u.rate = Number(settings.rate) || 1;
+    u.lang = v?.lang || (item.lang === "zh" ? "zh-CN" : item.lang === "ja" ? "ja-JP" : settings.enLocale);
+    u.rate = item.lang === "ja" ? 1.05 : Number(settings.rate) || 1;
     u.onend = u.onerror = () => this.next();
     speechSynthesis.speak(u);
   },
@@ -119,6 +119,7 @@ if ("speechSynthesis" in window) {
 /* ================= Speech recognition ================= */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let rec = null, listening = false, busy = false;
+const drive = { on: false, paused: false, errors: 0, pendingFb: [], wakeLock: null, lastAi: "" };
 
 function startListening() {
   if (!SR) { toast("このブラウザは音声認識に未対応です。テキスト入力をお使いください"); $("#textForm").classList.remove("hidden"); return; }
@@ -139,8 +140,10 @@ function startListening() {
     }
     $("#interim").textContent = (finalText + interim).trim();
   };
+  let fatal = false, softErr = false;
   rec.onerror = (ev) => {
-    if (ev.error === "not-allowed" || ev.error === "service-not-allowed") toast("マイクの使用が許可されていません。ブラウザの設定で許可してください");
+    if (ev.error === "no-speech" || ev.error === "aborted") softErr = true; else if (!["not-allowed", "service-not-allowed"].includes(ev.error)) drive.errors++;
+    if (ev.error === "not-allowed" || ev.error === "service-not-allowed") { fatal = true; toast("マイクの使用が許可されていません。ブラウザの設定で許可してください"); }
     else if (ev.error === "no-speech") setStatus("聞き取れませんでした。もう一度タップしてください");
     else if (ev.error !== "aborted") setStatus("音声認識エラー: " + ev.error);
   };
@@ -148,20 +151,28 @@ function startListening() {
     listening = false; setMicState();
     const text = (finalText || $("#interim").textContent || "").trim();
     $("#interim").textContent = "";
-    if (text) sendUser(text);
+    if (text) { drive.errors = 0; sendUser(text); return; }
+    // Drive mode: nothing heard -> keep listening, without any tap.
+    if (drive.on && session && !fatal && !busy && !tts.speaking) {
+      if (drive.errors >= 5) { driveSay("マイクがうまく使えないため、ドライブモードを止めます。停車してから画面を確認してください。"); stopDrive(); return; }
+      setTimeout(() => { if (drive.on && session && !listening && !busy && !tts.speaking) startListening(); }, softErr ? 250 : 1500);
+    }
   };
-  try { rec.start(); listening = true; setMicState(); setStatus("聞いています… 話し終わったら自動で送信（タップでも送信）"); }
+  try { rec.start(); listening = true; setMicState(); setStatus(drive.paused ? "一時停止中（「resume」で再開）" : "聞いています… 話し終わったら自動で送信（タップでも送信）"); }
   catch (e) { listening = false; setMicState(); setStatus("マイクをタップして話してください"); }
 }
 function stopListening() { if (rec && listening) rec.stop(); }
 
-function setStatus(s) { $("#status").textContent = s; }
+function setStatus(s) { $("#status").textContent = s; const ds = $("#driveStatus"); if (ds) ds.textContent = drive.paused ? "⏸ 一時停止中" : listening ? "🎤 どうぞ話してください" : busy ? "💭 考え中…" : tts.speaking ? "🔊 話しています" : s; }
 function setMicState() {
   const m = $("#micBtn"); if (!m) return;
   m.classList.toggle("listening", listening);
   m.classList.toggle("busy", busy && !listening);
   m.classList.toggle("speaking", tts.speaking && !listening && !busy);
   m.querySelector(".mic-icon").textContent = listening ? "■" : busy ? "…" : tts.speaking ? "🔊" : "🎤";
+  const di = $("#driveIcon");
+  if (di) { di.textContent = drive.paused ? "⏸" : listening ? "🎤" : busy ? "💭" : tts.speaking ? "🔊" : "🚗"; di.className = "drive-icon" + (listening ? " listening" : ""); }
+  setStatus($("#status").textContent);
 }
 
 /* ================= Session ================= */
@@ -190,7 +201,7 @@ How to talk:
 - When you receive "[START]", open the conversation in character with a natural first line for the scene.`;
 }
 
-function startSession() {
+function startSession(withDrive = false) {
   if (!settings.apiKey) { show("settings"); toast("最初にAPIキーを設定してください"); return; }
   tts.unlock();
   const scene = sceneText();
@@ -209,7 +220,7 @@ function startSession() {
   $("#textForm").classList.toggle("hidden", !!SR);
   show("chat");
   if (!SR) addSys("このブラウザは音声認識に未対応のため、テキスト入力で会話します（返事は読み上げます）");
-  aiTurn();
+  if (withDrive && SR) startDrive(true); else aiTurn();
 }
 
 function addSys(t) { const d = el("div", "sys", t); $("#log").append(d); scrollLog(); return d; }
@@ -239,6 +250,7 @@ function addAiTools(box, text) {
 
 async function sendUser(text) {
   if (!session || busy) return;
+  if (drive.on && handleDriveCommand(text)) return;
   addMe(text);
   session.history.push({ role: "user", content: text });
   session.sinceFb++;
@@ -279,6 +291,7 @@ async function aiTurn() {
     if (!full) throw new Error("空の応答でした");
     txt.textContent = full;
     session.history.push({ role: "assistant", content: full });
+    drive.lastAi = full;
     addAiTools(d, full);
   } catch (e) {
     d.remove();
@@ -289,17 +302,32 @@ async function aiTurn() {
     }
     toast(explainError(e), 4000);
     busy = false; setMicState(); setStatus("マイクをタップして話してください");
+    if (drive.on) {
+      driveSay(e?.message === "NO_KEY" ? "APIキーが設定されていません。停車してから設定してください。" : "うまく通信できませんでした。もう一度話してください。");
+      tts.onIdle = afterSpeech;
+      if (session.history.length === 1) setTimeout(() => drive.on && aiTurn(), 4000);
+    }
     return;
   }
   busy = false; setMicState();
   setStatus($("#handsFree").checked ? "聞き終わったら自動でマイクが入ります" : "マイクをタップして話してください");
 
   if (session.interval && session.sinceFb >= session.interval) runFeedback(false);
-  tts.onIdle = () => {
-    tts.onIdle = null;
-    if ($("#handsFree").checked && session && !busy && $("#chat").classList.contains("active")) startListening();
-  };
-  if (!tts.speaking) tts.onIdle();
+  tts.onIdle = afterSpeech;
+  if (!tts.speaking) afterSpeech();
+}
+
+// Called whenever the speech queue empties after an AI turn.
+function afterSpeech() {
+  tts.onIdle = null;
+  if (!session || busy || !$("#chat").classList.contains("active")) return;
+  if (drive.on && drive.pendingFb.length) {
+    const fb = drive.pendingFb.shift();
+    speakFeedback(fb, false);
+    tts.onIdle = afterSpeech;
+    return;
+  }
+  if (drive.on || $("#handsFree").checked) startListening();
 }
 
 /* ================= Feedback ================= */
@@ -344,12 +372,12 @@ const FB_SCHEMA = {
 };
 
 async function runFeedback(isFinal) {
-  if (!session) return;
+  if (!session) return null;
   const from = session.fbFrom;
   const reviewSlice = session.history.slice(from);
   const learnerTurns = reviewSlice.filter((m) => m.role === "user").length;
   session.sinceFb = 0; session.fbFrom = session.history.length;
-  if (!learnerTurns) { if (isFinal) addSys("添削する発言がまだありません"); return; }
+  if (!learnerTurns) { if (isFinal) addSys("添削する発言がまだありません"); return null; }
 
   const L = LANGS[session.lang];
   const fmt = (m) => (m.role === "user" ? "LEARNER: " : "PARTNER: ") + m.content;
@@ -379,9 +407,12 @@ Rules:
     const card = renderFeedback(fb, { lang: session.lang, scene: session.scene.ja, level: session.level, turns: learnerTurns, final: isFinal });
     $("#log").append(card); scrollLog();
     saveNote(fb, { lang: session.lang, scene: session.scene.ja, level: session.level, at: new Date().toISOString() });
+    if (drive.on && !isFinal) drive.pendingFb.push(fb);
+    return fb;
   } catch (e) {
     placeholder.textContent = "添削に失敗しました: " + explainError(e);
     session.fbFrom = Math.min(session.fbFrom, from); // retry next time
+    return null;
   }
 }
 
@@ -443,6 +474,103 @@ function renderNotes() {
   if (!notes.length) { list.append(el("div", "sys", "まだ添削はありません。会話をすると、ここにたまっていきます。")); return; }
   notes.forEach((n) => list.append(renderFeedback(n.fb, { ...n.meta, turns: "", final: true })));
   list.querySelectorAll("h3").forEach((h) => (h.textContent = "📝 添削"));
+}
+
+/* ================= Drive mode (eyes-free, hands-free) ================= */
+const CMDS = {
+  en: { pause: /^(stop|pause)( please)?$/i, resume: /^(resume|continue|start( again)?|go on)( please)?$/i,
+        repeat: /^(repeat|again|say (it|that) again|one more time|pardon|sorry)( please)?\??$/i, slow: /^(slow(er|ly)?|more slowly|slow down)( please)?$/i,
+        feedback: /^(feedback|check|review|correct(ion|ions)?|how am i doing)( please)?\??$/i, end: /^(finish|end|quit|exit|goodbye drive)( please)?$/i },
+  zh: { pause: /^(停|停止|暂停|停一下)/, resume: /^(继续|开始|恢复)/, repeat: /^(再说一遍|再说一次|重复|没听清|什么)/,
+        slow: /^(慢一点|慢点|说慢一点)/, feedback: /^(纠错|点评|反馈|帮我纠正)/, end: /^(结束|退出|不练了)/ },
+};
+function driveSay(ja) { tts.enqueue(ja, "ja"); }
+
+function handleDriveCommand(raw) {
+  const t = raw.trim().replace(/[.!?。！？,，、]+$/g, "");
+  const c = CMDS[session.lang];
+  const is = (k) => c[k].test(t);
+  if (drive.paused) {
+    if (is("resume")) { drive.paused = false; $("#drivePause").textContent = "⏸ 一時停止"; driveSay("再開します。"); tts.enqueue(drive.lastAi, session.lang); tts.onIdle = afterSpeech; }
+    else if (is("end")) endDrive();
+    else { setTimeout(() => startListening(), 200); }
+    return true;
+  }
+  if (is("pause")) {
+    drive.paused = true;
+    driveSay(session.lang === "zh" ? "一時停止します。再開するときは「继续」と言ってください。" : "一時停止します。再開するときは、レジューム、と言ってください。");
+    tts.onIdle = () => { tts.onIdle = null; startListening(); };
+    return true;
+  }
+  if (is("repeat")) { tts.enqueue(drive.lastAi, session.lang); tts.onIdle = afterSpeech; return true; }
+  if (is("slow")) { const r = settings.rate; settings.rate = Math.max(0.5, r - 0.3); tts.enqueue(drive.lastAi, session.lang); settings.rate = r; tts.onIdle = afterSpeech; return true; }
+  if (is("feedback")) {
+    driveSay("ここまでを添削します。少し待ってください。");
+    tts.onIdle = null;
+    runFeedback(false).then(() => {
+      const fb = drive.pendingFb.pop();
+      if (fb) speakFeedback(fb, false); else driveSay("まだ添削する発言がありません。会話を続けましょう。");
+      tts.onIdle = afterSpeech;
+    });
+    return true;
+  }
+  if (is("end")) { endDrive(); return true; }
+  return false;
+}
+
+function speakFeedback(fb, isFinal) {
+  const L = session?.lang || "en";
+  driveSay(isFinal ? "今日の会話の振り返りです。" : "ここで添削です。");
+  if (fb.summary_ja) driveSay(fb.summary_ja);
+  (fb.corrections || []).slice(0, 3).forEach((x, i) => {
+    driveSay(`${["ひとつめ", "ふたつめ", "みっつめ"][i]}。こう言うと良いです。`);
+    tts.enqueue(x.better, L);
+    if (x.why_ja) driveSay(x.why_ja);
+    tts.enqueue(x.better, L);
+  });
+  const ph = (fb.useful_phrases || []).slice(0, 2);
+  if (ph.length) { driveSay("使える表現です。"); ph.forEach((p) => { tts.enqueue(p.phrase, L); if (p.ja) driveSay(p.ja); }); }
+  if (L === "zh" && fb.pronunciation_tips?.length) {
+    driveSay("声調のポイントです。");
+    fb.pronunciation_tips.slice(0, 2).forEach((p) => { tts.enqueue(p.word, L); if (p.tip_ja) driveSay(p.tip_ja); });
+  }
+  if (!isFinal) driveSay("では、会話に戻ります。");
+}
+
+async function keepScreenOn() {
+  try { if ("wakeLock" in navigator && document.visibilityState === "visible") drive.wakeLock = await navigator.wakeLock.request("screen"); } catch {}
+}
+document.addEventListener("visibilitychange", () => { if (drive.on && document.visibilityState === "visible") keepScreenOn(); });
+
+function startDrive(fresh) {
+  drive.on = true; drive.paused = false; drive.errors = 0; drive.pendingFb = [];
+  $("#driveOverlay").classList.remove("hidden");
+  $("#driveCmds").textContent = session.lang === "zh"
+    ? "声で操作：「再说一遍」もう一回 ／「慢一点」ゆっくり ／「纠错」添削 ／「暂停」一時停止 ／「结束」終了"
+    : "声で操作：“repeat” もう一回 ／ “slowly” ゆっくり ／ “feedback” 添削 ／ “stop” 一時停止 ／ “finish” 終了";
+  keepScreenOn();
+  tts.stop();
+  driveSay("ドライブモードです。画面は見ずに、声だけで会話できます。");
+  if (fresh) { tts.onIdle = () => { tts.onIdle = null; aiTurn(); }; }
+  else { tts.enqueue(drive.lastAi || "", session.lang); tts.onIdle = afterSpeech; }
+  setMicState();
+}
+function stopDrive() {
+  drive.on = false; drive.paused = false;
+  $("#driveOverlay").classList.add("hidden");
+  try { drive.wakeLock?.release(); } catch {}
+  drive.wakeLock = null;
+  setMicState();
+}
+async function endDrive() {
+  try { rec?.abort(); } catch {}
+  tts.stop();
+  driveSay("おつかれさまでした。最後に添削をします。");
+  const fb = await runFeedback(true);
+  if (fb) speakFeedback(fb, true); else driveSay("添削はここまでで済んでいます。");
+  driveSay("ドライブモードを終了します。");
+  tts.onIdle = () => { tts.onIdle = null; };
+  stopDrive();
 }
 
 /* ================= Translation & hints (fast model) ================= */
@@ -541,7 +669,16 @@ function init() {
   if (!settings.apiKey) $("#setupWarn").textContent = "⚙️ 設定でClaude APIキーを入力すると始められます";
   if (!SR) $("#setupWarn").textContent += "（このブラウザは音声入力に未対応です。iPhoneはSafari、AndroidはChromeがおすすめです）";
 
-  $("#startBtn").onclick = startSession;
+  $("#startBtn").onclick = () => startSession(false);
+  $("#startDriveBtn").onclick = () => startSession(true);
+  $("#driveBtn").onclick = () => { if (!session || !SR) return; stopListening(); startDrive(false); };
+  $("#drivePause").onclick = () => {
+    if (!drive.paused) { drive.paused = true; tts.stop(); try { rec?.abort(); } catch {} driveSay("一時停止します。"); tts.onIdle = () => { tts.onIdle = null; startListening(); }; $("#drivePause").textContent = "▶︎ 再開"; }
+    else { drive.paused = false; $("#drivePause").textContent = "⏸ 一時停止"; tts.stop(); tts.enqueue(drive.lastAi, session.lang); tts.onIdle = afterSpeech; }
+    setMicState();
+  };
+  $("#driveExit").onclick = () => { tts.stop(); try { rec?.abort(); } catch {} stopDrive(); setStatus("マイクをタップして話してください"); };
+  $("#driveEnd").onclick = () => endDrive();
   $("#openSettings").onclick = () => { loadSettingsForm(); show("settings"); };
   $("#openNotes").onclick = () => { renderNotes(); show("notes"); };
   document.querySelectorAll("[data-back]").forEach((b) => (b.onclick = () => show("setup")));
@@ -578,7 +715,7 @@ function init() {
   $("#endBtn").onclick = async () => { tts.stop(); stopListening(); await runFeedback(true); };
   $("#backBtn").onclick = () => {
     if (session && session.history.length > 2 && !confirm("会話を終了してトップに戻りますか？（添削済みの内容は復習ノートに残ります）")) return;
-    tts.stop(); stopListening(); session = null; show("setup");
+    tts.stop(); stopListening(); stopDrive(); session = null; show("setup");
   };
 
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
