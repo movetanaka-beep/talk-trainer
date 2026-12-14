@@ -1,4 +1,5 @@
 import Anthropic from "./anthropic-sdk.js";
+import { createAvatar } from "./avatar.js";
 
 /* ================= constants ================= */
 const LANGS = {
@@ -38,7 +39,7 @@ const settings = Object.assign(
   { apiKey: "", model: "claude-opus-5-5", rate: 0.95, voiceEn: "", voiceZh: "", enLocale: "en-US" },
   store.get("settings", {})
 );
-const prefs = Object.assign({ lang: "en", level: "intermediate", scene: "free", interval: "5", handsFree: false, showText: true }, store.get("prefs", {}));
+const prefs = Object.assign({ lang: "en", level: "intermediate", scene: "free", interval: "5", handsFree: false, showText: true, avatar: true }, store.get("prefs", {}));
 
 /* ================= helpers ================= */
 const $ = (s) => document.querySelector(s);
@@ -106,7 +107,10 @@ const tts = {
     if (v) u.voice = v;
     u.lang = v?.lang || (item.lang === "zh" ? "zh-CN" : item.lang === "ja" ? "ja-JP" : settings.enLocale);
     u.rate = item.lang === "ja" ? 1.05 : Number(settings.rate) || 1;
-    u.onend = u.onerror = () => this.next();
+    u.onstart = () => avatar?.speak(item.t, item.lang, u.rate);
+    u.onboundary = (e) => avatar?.boundary(e.charIndex);
+    u.onend = u.onerror = () => { avatar?.endUtterance(); this.next(); };
+    avatar?.speak(item.t, item.lang, u.rate); // re-synced in onstart when audio actually begins
     speechSynthesis.speak(u);
   },
   stop() { this.queue = []; this.speaking = false; speechSynthesis.cancel(); setMicState(); },
@@ -171,6 +175,7 @@ function setMicState() {
   m.classList.toggle("busy", busy && !listening);
   m.classList.toggle("speaking", tts.speaking && !listening && !busy);
   m.querySelector(".mic-icon").textContent = listening ? "■" : busy ? "…" : tts.speaking ? "🔊" : "🎤";
+  avatar?.setState(listening ? "listening" : busy ? "thinking" : tts.speaking ? "speaking" : "idle");
   const di = $("#driveIcon");
   if (di) { di.textContent = drive.paused ? "⏸" : listening ? "🎤" : busy ? "💭" : tts.speaking ? "🔊" : "🚗"; di.className = "drive-icon" + (listening ? " listening" : ""); }
   setStatus($("#status").textContent);
@@ -197,6 +202,8 @@ Open by briefly introducing the story in simple words for the learner's level, t
 function systemPrompt(s) {
   const L = LANGS[s.lang];
   return `You are a conversation partner in a speaking-practice app for a Japanese native speaker learning ${L.target}.
+
+Your name is ${s.lang === "zh" ? "Lin (林)" : "Mia"}. The learner sees you as an animated character on screen; you are like a friendly native-speaker friend who keeps giving them chances to speak. If the scene gives you a role, play that role under this name.
 
 Scene: ${s.scene.en}
 ${LEVELS[s.level].guide}
@@ -228,6 +235,10 @@ function startSession(withDrive = false) {
   $("#chatSub").textContent = `${LEVELS[session.level].name} ・ 添削: ${session.interval ? session.interval + "往復ごと" : "終了時"}`;
   $("#handsFree").checked = prefs.handsFree;
   $("#showText").checked = prefs.showText;
+  $("#showAvatar").checked = prefs.avatar;
+  avatar.setLang(session.lang); avatar.setVisible(prefs.avatar);
+  $("#avatarStage").classList.toggle("hidden", !prefs.avatar);
+  $("#avatarName").textContent = avatar.name;
   $("#textForm").classList.toggle("hidden", !!SR);
   show("chat");
   if (!SR) addSys("このブラウザは音声認識に未対応のため、テキスト入力で会話します（返事は読み上げます）");
@@ -779,7 +790,9 @@ function loadSettingsForm() {
   fillVoiceSelects();
 }
 
+let avatar = null;
 function init() {
+  avatar = createAvatar($("#avatar"));
   bindSeg("#langSeg", "lang", () => { newsItems = []; newsSel = null; $("#newsList").innerHTML = ""; });
   bindSeg("#levelSeg", "level", updateLevelHint);
   bindSeg("#intervalSeg", "interval");
@@ -832,6 +845,7 @@ function init() {
   $("#textForm").onsubmit = (e) => { e.preventDefault(); const v = $("#textInput").value.trim(); if (!v || busy) return; $("#textInput").value = ""; tts.stop(); sendUser(v); };
   $("#hintBtn").onclick = showHint;
   $("#handsFree").onchange = () => { prefs.handsFree = $("#handsFree").checked; store.set("prefs", prefs); };
+  $("#showAvatar").onchange = () => { prefs.avatar = $("#showAvatar").checked; store.set("prefs", prefs); avatar.setVisible(prefs.avatar); $("#avatarStage").classList.toggle("hidden", !prefs.avatar); };
   $("#showText").onchange = () => { prefs.showText = $("#showText").checked; store.set("prefs", prefs); };
   $("#endBtn").onclick = async () => { tts.stop(); stopListening(); await runFeedback(true); };
   $("#backBtn").onclick = () => {

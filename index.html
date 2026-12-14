@@ -85,6 +85,11 @@
     <button class="small-btn" id="endBtn">終了・添削</button>
   </header>
 
+  <div id="avatarStage" class="avatar-stage">
+    <div id="avatar" class="avatar"></div>
+    <div class="av-name" id="avatarName"></div>
+  </div>
+
   <div id="log" class="log"></div>
 
   <div id="driveOverlay" class="drive hidden">
@@ -109,6 +114,7 @@
     </div>
     <div class="ctrl-row2">
       <label class="toggle"><input type="checkbox" id="handsFree"> ハンズフリー</label>
+      <label class="toggle"><input type="checkbox" id="showAvatar" checked> アバター</label>
       <label class="toggle"><input type="checkbox" id="showText" checked> 文字を表示</label>
       <button class="toggle drive-link" id="driveBtn">🚗 ドライブ</button>
     </div>
